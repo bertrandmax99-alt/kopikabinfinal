@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# PocketBase
+pocketbase/pocketbase.exe
+pocketbase/.token
+pocketbase/pb_data/*.db
+pocketbase/pb_data/*.db-shm
+pocketbase/pb_data/*.db-wal

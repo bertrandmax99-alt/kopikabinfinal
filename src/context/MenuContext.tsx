@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { collection, onSnapshot, doc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase';
+import { supabase } from '../supabase';
 import { handleFirestoreError, OperationType } from '../utils/firestoreErrorHandler';
 
 export interface MenuItem {
@@ -29,49 +28,86 @@ export const DEFAULT_MENU: MenuItem[] = [
 
 interface MenuContextType {
   menuItems: MenuItem[];
-  updateMenuItem: (id: string, updates: Partial<MenuItem>) => void;
+  updateMenuItem: (id: string, updates: Partial<MenuItem>) => Promise<void>;
   loading: boolean;
 }
 
 const MenuContext = createContext<MenuContextType | undefined>(undefined);
 
+function rowToMenu(row: any): MenuItem {
+  return {
+    id: row.id,
+    name: row.name,
+    price: String(row.price ?? '0'),
+    cat: row.cat ?? '',
+    power: row.power ?? '',
+    desc: row.desc ?? '',
+    imageUrl: row.image_url || undefined,
+    stockLevel: row.stock_level,
+    minStockLevel: row.min_stock_level,
+    updatedAt: row.updated_at,
+  };
+}
+
 export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const unsubscribe = onSnapshot(
-      collection(db, 'inventory'),
-      (snapshot) => {
-        const items = snapshot.docs.map(doc => {
-          const data = doc.data();
-          return {
-            id: doc.id,
-            ...data,
-            price: data.price?.toString() || "0",
-          } as MenuItem;
-        });
-        
-        // Sort items by ID so they stay in order
-        setMenuItems(items.sort((a, b) => a.id.localeCompare(b.id)));
-        setLoading(false);
-      },
-      (error) => {
-        setLoading(false);
-        handleFirestoreError(error, OperationType.GET, 'inventory');
-      }
-    );
+  const loadAll = async () => {
+    const { data, error } = await supabase
+      .from('inventory')
+      .select('*')
+      .order('name');
+    if (error) {
+      handleFirestoreError(error, OperationType.LIST, 'inventory');
+      return;
+    }
+    setMenuItems((data ?? []).map(rowToMenu));
+  };
 
-    return () => unsubscribe();
+  useEffect(() => {
+    let active = true;
+
+    loadAll().finally(() => { if (active) setLoading(false); });
+
+    const channel = supabase
+      .channel('menu-inventory')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'inventory' }, (payload) => {
+        if (!active) return;
+        if (payload.eventType === 'DELETE') {
+          setMenuItems(prev => prev.filter(p => p.id !== payload.old.id));
+        } else {
+          const item = rowToMenu(payload.new);
+          setMenuItems(prev => {
+            const idx = prev.findIndex(p => p.id === item.id);
+            if (idx === -1) return [...prev, item].sort((a, b) => a.name.localeCompare(b.name));
+            const copy = [...prev];
+            copy[idx] = item;
+            return copy;
+          });
+        }
+      })
+      .subscribe();
+
+    return () => {
+      active = false;
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   const updateMenuItem = async (id: string, updates: Partial<MenuItem>) => {
-    try {
-      const docRef = doc(db, 'inventory', id);
-      await updateDoc(docRef, { ...updates, updatedAt: serverTimestamp() });
-    } catch (err) {
-      console.error("Failed to update menu item", err);
-    }
+    const payload: any = {};
+    if (updates.name !== undefined) payload.name = updates.name;
+    if (updates.price !== undefined) payload.price = Number(updates.price);
+    if (updates.cat !== undefined) payload.cat = updates.cat;
+    if (updates.power !== undefined) payload.power = updates.power;
+    if (updates.desc !== undefined) payload.desc = updates.desc;
+    if (updates.imageUrl !== undefined) payload.image_url = updates.imageUrl;
+    if (updates.stockLevel !== undefined) payload.stock_level = updates.stockLevel;
+    if (updates.minStockLevel !== undefined) payload.min_stock_level = updates.minStockLevel;
+
+    const { error } = await supabase.from('inventory').update(payload).eq('id', id);
+    if (error) handleFirestoreError(error, OperationType.UPDATE, `inventory/${id}`);
   };
 
   return (

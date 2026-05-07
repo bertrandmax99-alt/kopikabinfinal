@@ -1,141 +1,89 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { User, onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db } from '../firebase';
-
-export enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: any;
-}
-
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo: auth.currentUser?.providerData?.map(provider => ({
-        providerId: provider.providerId,
-        email: provider.email,
-      })) || []
-    },
-    operationType,
-    path
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  // Not throwing Error here to prevent full app crash, allowing error states in UI
-}
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import { useUser, useClerk } from '@clerk/clerk-react';
+import { supabase, AuthRecord } from '../supabase';
 
 export interface UserRole {
   role: 'admin' | 'kurir' | null;
   name: string;
   status: string;
+  email: string;
 }
 
 interface AuthContextType {
-  user: User | null;
+  user: AuthRecord | null;
   userData: UserRole | null;
   loading: boolean;
+  signOut: () => void;
 }
 
-const AuthContext = createContext<AuthContextType>({ user: null, userData: null, loading: true });
+const AuthContext = createContext<AuthContextType>({
+  user: null,
+  userData: null,
+  loading: true,
+  signOut: () => {},
+});
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [userData, setUserData] = useState<UserRole | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user: clerkUser, isLoaded } = useUser();
+  const { signOut: clerkSignOut } = useClerk();
+  const [profile, setProfile] = useState<AuthRecord | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-      if (currentUser) {
-        try {
-          const userDocRef = doc(db, 'users', currentUser.uid);
-          let userDoc;
-          try {
-            userDoc = await getDoc(userDocRef);
-          } catch (e) {
-            handleFirestoreError(e, OperationType.GET, `users/${currentUser.uid}`);
-            setUserData(null);
-            setLoading(false);
-            return;
-          }
-          
-          if (userDoc.exists()) {
-            const data = userDoc.data() as UserRole;
-            
-            // Override strictly
-            if (currentUser.email === 'bertrand.max.99@gmail.com' && data.role === 'admin') {
-              try {
-                await setDoc(userDocRef, { ...data, role: 'kurir' });
-              } catch (e) {
-                handleFirestoreError(e, OperationType.UPDATE, `users/${currentUser.uid}`);
-              }
-              setUserData({ ...data, role: 'kurir' });
-            } else {
-              setUserData(data);
-            }
-          } else {
-            if (currentUser.email === 'cuansite@gmail.com') {
-               const newAdmin: any = {
-                 email: currentUser.email,
-                 role: 'admin',
-                 name: currentUser.displayName || 'System Admin',
-                 createdAt: serverTimestamp(),
-                 status: 'active'
-               };
-               try {
-                 await setDoc(userDocRef, newAdmin);
-               } catch (e) {
-                 handleFirestoreError(e, OperationType.CREATE, `users/${currentUser.uid} (admin)`);
-               }
-               setUserData({ role: 'admin', name: newAdmin.name, status: 'active' } as UserRole);
-            } else if (currentUser.email === 'bertrand.max.99@gmail.com') {
-               const newKurir: any = {
-                 email: currentUser.email,
-                 role: 'kurir',
-                 name: currentUser.displayName || 'Bertrand Max',
-                 createdAt: serverTimestamp(),
-                 status: 'active'
-               };
-               try {
-                 await setDoc(userDocRef, newKurir);
-               } catch (e) {
-                 handleFirestoreError(e, OperationType.CREATE, `users/${currentUser.uid} (kurir)`);
-               }
-               setUserData({ role: 'kurir', name: newKurir.name, status: 'active' } as UserRole);
-            } else {
-               setUserData({ role: null, name: currentUser.email || 'Unknown', status: 'missing' });
-            }
-          }
-        } catch (error) {
-          handleFirestoreError(error, OperationType.GET, `users/${currentUser.uid} (unknown phase)`);
-          setUserData(null);
-        }
-      } else {
-        setUserData(null);
+    if (!isLoaded) return;
+
+    if (!clerkUser) {
+      setProfile(null);
+      setProfileLoading(false);
+      return;
+    }
+
+    const email = clerkUser.primaryEmailAddress?.emailAddress ?? '';
+
+    const fetchProfile = async () => {
+      setProfileLoading(true);
+
+      // Try by Clerk user ID first (new users), then fall back to email (migrated users)
+      let { data } = await supabase
+        .from('profiles')
+        .select('name, role, status')
+        .eq('id', clerkUser.id)
+        .maybeSingle();
+
+      if (!data) {
+        const { data: byEmail } = await supabase
+          .from('profiles')
+          .select('name, role, status')
+          .eq('email', email)
+          .maybeSingle();
+        data = byEmail;
       }
-      setLoading(false);
-    });
-    return () => unsubscribe();
-  }, []);
+
+      setProfile(
+        data
+          ? { id: clerkUser.id, email, name: data.name, role: data.role, status: data.status }
+          : null,
+      );
+      setProfileLoading(false);
+    };
+
+    fetchProfile();
+  }, [clerkUser, isLoaded]);
+
+  const loading = !isLoaded || profileLoading;
+
+  const userData: UserRole | null = useMemo(
+    () =>
+      profile
+        ? { role: profile.role, name: profile.name, status: profile.status, email: profile.email }
+        : null,
+    [profile],
+  );
+
+  const signOut = useCallback(() => { clerkSignOut(); }, [clerkSignOut]);
 
   return (
-    <AuthContext.Provider value={{ user, userData, loading }}>
+    <AuthContext.Provider value={{ user: profile, userData, loading, signOut }}>
       {children}
     </AuthContext.Provider>
   );

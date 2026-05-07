@@ -1,16 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { collection, onSnapshot, doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../../firebase';
+import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
 import { handleFirestoreError, OperationType } from '../../utils/firestoreErrorHandler';
 import { Plus, Minus, Send, Package, AlertCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { v4 as uuidv4 } from 'uuid';
 
 interface InventoryItem {
   id: string;
   name: string;
-  stockLevel: number;
+  stock_level: number;
   price: number;
 }
 
@@ -31,19 +29,15 @@ export const NewRequest = () => {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(
-      collection(db, 'inventory'),
-      (snapshot) => {
-        const items = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as InventoryItem));
-        setInventory(items);
-        setLoading(false);
-      },
-      (error) => {
-        setLoading(false);
-        handleFirestoreError(error, OperationType.GET, 'inventory');
-      }
-    );
-    return () => unsubscribe();
+    let active = true;
+    (async () => {
+      const { data, error: err } = await supabase.from('inventory').select('id, name, stock_level, price').order('name');
+      if (!active) return;
+      if (err) handleFirestoreError(err, OperationType.LIST, 'inventory');
+      else setInventory(data ?? []);
+      setLoading(false);
+    })();
+    return () => { active = false; };
   }, []);
 
   const handleUpdateQuantity = (item: InventoryItem, delta: number) => {
@@ -51,9 +45,7 @@ export const NewRequest = () => {
       const existing = prev.find(p => p.inventoryId === item.id);
       if (existing) {
         const newQuantity = Math.max(0, existing.quantity + delta);
-        if (newQuantity === 0) {
-          return prev.filter(p => p.inventoryId !== item.id);
-        }
+        if (newQuantity === 0) return prev.filter(p => p.inventoryId !== item.id);
         return prev.map(p => p.inventoryId === item.id ? { ...p, quantity: newQuantity } : p);
       } else if (delta > 0) {
         return [...prev, { inventoryId: item.id, name: item.name, quantity: delta }];
@@ -62,33 +54,26 @@ export const NewRequest = () => {
     });
   };
 
-  const getQuantity = (id: string) => {
-    return requestedItems.find(p => p.inventoryId === id)?.quantity || 0;
-  };
+  const getQuantity = (id: string) => requestedItems.find(p => p.inventoryId === id)?.quantity || 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || requestedItems.length === 0) return;
-    
     setIsSubmitting(true);
     setError('');
-    
-    const requestId = uuidv4();
-    try {
-      await setDoc(doc(db, 'requests', requestId), {
-        kurirId: user.uid,
-        kurirName: userData?.name || user.email || 'Unknown',
-        items: requestedItems,
-        status: 'pending',
-        note: note.trim(),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-      navigate('/kurir/history');
-    } catch (err: any) {
+    const { error: err } = await supabase.from('requests').insert({
+      kurir_id: user.id,
+      kurir_name: userData?.name || user.email || 'Unknown',
+      items: requestedItems,
+      status: 'pending',
+      note: note.trim(),
+    });
+    if (err) {
       setError('Failed to submit request. Please try again.');
       setIsSubmitting(false);
       handleFirestoreError(err, OperationType.CREATE, 'requests');
+    } else {
+      navigate('/kurir/history');
     }
   };
 
@@ -123,11 +108,11 @@ export const NewRequest = () => {
               <div key={item.id} className={`p-4 flex items-center justify-between ${index !== inventory.length - 1 ? 'border-b-[2px] border-gray-200' : ''}`}>
                 <div>
                   <h4 className="font-bold text-[#003B73]">{item.name}</h4>
-                  <p className="font-mono text-[10px] text-gray-500">Central Stock: {item.stockLevel}</p>
+                  <p className="font-mono text-[10px] text-gray-500">Central Stock: {item.stock_level}</p>
                 </div>
-                
+
                 <div className="flex items-center gap-3">
-                  <button 
+                  <button
                     type="button"
                     onClick={() => handleUpdateQuantity(item, -1)}
                     disabled={getQuantity(item.id) === 0}
@@ -138,7 +123,7 @@ export const NewRequest = () => {
                   <span className="font-mono font-bold w-6 text-center">
                     {getQuantity(item.id)}
                   </span>
-                  <button 
+                  <button
                     type="button"
                     onClick={() => handleUpdateQuantity(item, 1)}
                     className="w-8 h-8 flex items-center justify-center border-[2px] border-black bg-[#FDC500] hover:bg-[#e5b200] transition-colors"
@@ -152,16 +137,16 @@ export const NewRequest = () => {
 
           <div className="bg-white border-[4px] border-black p-4 shadow-[4px_4px_0px_#FDC500]">
             <label className="block font-black uppercase text-sm mb-2 text-[#003B73]">Additional Notes (Optional)</label>
-            <textarea 
+            <textarea
               value={note}
               onChange={e => setNote(e.target.value)}
               className="w-full border-[3px] border-black p-3 font-mono text-sm min-h-[100px] outline-none focus:border-[#003B73]"
               placeholder="e.g. Urgent restock needed for event..."
             />
           </div>
-          
-          <button 
-            type="submit" 
+
+          <button
+            type="submit"
             disabled={requestedItems.length === 0 || isSubmitting}
             className="w-full bg-[#003B73] text-[#FDC500] font-black py-4 uppercase tracking-widest border-[4px] border-black hover:bg-black hover:text-[#FDC500] transition-colors flex items-center justify-center gap-2 shadow-[4px_4px_0px_#FDC500] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[#003B73]"
           >

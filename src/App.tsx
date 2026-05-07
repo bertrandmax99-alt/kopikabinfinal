@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { motion, useScroll, useTransform, AnimatePresence } from "motion/react";
 import { Link } from "react-router-dom";
 import { KopiKabinLogo } from "./components/KopiKabinLogo";
@@ -6,15 +6,21 @@ import { MenuCarousel } from "./components/MenuCarousel";
 import { ArrowRight, Instagram, MapPin, Coffee, Users, Sparkles, MessageCircle, Terminal, Menu, X } from "lucide-react";
 
 export default function App() {
-  const { scrollYProgress } = useScroll();
+  const { scrollY, scrollYProgress } = useScroll();
   const yMarquee = useTransform(scrollYProgress, [0, 1], [0, -300]);
   const yHero = useTransform(scrollYProgress, [0, 1], [0, 200]);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const unsub = scrollY.on('change', v => setIsScrolled(v > 60));
+    return unsub;
+  }, [scrollY]);
 
   return (
     <div className="min-h-screen bg-brand-yellow bg-tech-grid text-brand-blue selection:bg-brand-blue selection:text-brand-yellow font-sans overflow-x-hidden">
       {/* Navigation */}
-      <nav className="fixed top-0 left-0 right-0 z-50 flex items-center justify-between p-4 md:p-6 bg-brand-yellow/90 backdrop-blur-md border-b-[4px] border-brand-blue">
+      <nav className={`fixed top-0 left-0 right-0 z-50 flex items-center justify-between p-4 md:p-6 transition-all duration-300 ${isScrolled ? 'bg-brand-yellow/95 backdrop-blur-md border-b-[4px] border-brand-blue shadow-[0_4px_0px_#000EE9]' : 'bg-transparent border-b-[4px] border-transparent'}`}>
         <div className="flex items-center gap-3 group cursor-pointer glitch-hover">
           <KopiKabinLogo className="w-10 h-12 md:w-12 md:h-14 transition-transform group-hover:scale-110" />
           <div className="font-extrabold text-2xl md:text-3xl tracking-tight leading-none h-full flex flex-col justify-center mt-1">

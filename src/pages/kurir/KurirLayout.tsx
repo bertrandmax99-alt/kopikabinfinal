@@ -1,7 +1,7 @@
 import React from 'react';
 import { Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { auth } from '../../firebase';
+import { useTransactionStockSync } from '../../hooks/useTransactionStockSync';
 import { LayoutDashboard, ShoppingCart, History, PackagePlus, LogOut } from 'lucide-react';
 import { KurirDashboard } from './KurirDashboard';
 import { NewRequest } from './NewRequest';
@@ -9,7 +9,8 @@ import { RequestHistory } from './RequestHistory';
 import { TransactionTracker } from './TransactionTracker';
 
 export const KurirLayout = () => {
-  const { user, userData, loading } = useAuth();
+  const { user, userData, loading, signOut } = useAuth();
+  useTransactionStockSync(user?.id ?? null);
   const location = useLocation();
 
   if (loading) return null;
@@ -31,7 +32,7 @@ export const KurirLayout = () => {
           <p className="font-mono text-[10px] opacity-80">{userData.name}</p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => auth.signOut()} className="p-2 hover:bg-white/10 rounded-full transition-colors">
+          <button onClick={signOut} className="p-2 hover:bg-white/10 rounded-full transition-colors">
             <LogOut size={20} />
           </button>
         </div>

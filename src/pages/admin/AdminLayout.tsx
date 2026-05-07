@@ -1,28 +1,29 @@
 import React, { useState } from 'react';
 import { Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { LayoutDashboard, Package, Users, Settings, LogOut, FileText, Menu, X } from 'lucide-react';
-import { auth } from '../../firebase';
+import { LayoutDashboard, Package, Users, Settings, LogOut, FileText, Menu, X, ShoppingCart } from 'lucide-react';
 import { AdminDashboard } from './AdminDashboard';
 import { RequestManagement } from './RequestManagement';
 import { InventoryManagement } from './InventoryManagement';
 import { UserManagement } from './UserManagement';
 import { CarouselConfig } from './CarouselConfig';
+import { TransactionManagement } from './TransactionManagement';
 
 export const AdminLayout = () => {
-  const { user, userData, loading } = useAuth();
+  const { user, userData, loading, signOut } = useAuth();
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   if (loading) return null;
-  if (!user || userData?.role !== 'admin' || user.email === 'bertrand.max.99@gmail.com') return <Navigate to="/login/admin" replace />;
+  if (!user || userData?.role !== 'admin') return <Navigate to="/login/admin" replace />;
 
   const navItems = [
-    { name: 'Dashboard', path: '/admin', icon: <LayoutDashboard size={20} /> },
-    { name: 'Requests', path: '/admin/requests', icon: <FileText size={20} /> },
-    { name: 'Inventory', path: '/admin/inventory', icon: <Package size={20} /> },
-    { name: 'Users', path: '/admin/users', icon: <Users size={20} /> },
-    { name: 'Carousel', path: '/admin/carousel', icon: <Settings size={20} /> },
+    { name: 'Dashboard',    path: '/admin',               icon: <LayoutDashboard size={20} /> },
+    { name: 'Requests',     path: '/admin/requests',      icon: <FileText size={20} /> },
+    { name: 'Transactions', path: '/admin/transactions',  icon: <ShoppingCart size={20} /> },
+    { name: 'Inventory',    path: '/admin/inventory',     icon: <Package size={20} /> },
+    { name: 'Users',        path: '/admin/users',         icon: <Users size={20} /> },
+    { name: 'Carousel',     path: '/admin/carousel',      icon: <Settings size={20} /> },
   ];
 
   return (
@@ -69,7 +70,7 @@ export const AdminLayout = () => {
              Kurir Portal
            </Link>
            <button 
-             onClick={() => auth.signOut()}
+             onClick={signOut}
              className="w-full flex items-center justify-center gap-2 px-4 py-3 border-[2px] border-red-500 text-red-400 hover:bg-red-500 hover:text-white font-bold uppercase text-sm transition-colors"
            >
              <LogOut size={20} /> Sign Out
@@ -82,6 +83,7 @@ export const AdminLayout = () => {
         <Routes>
           <Route path="/" element={<AdminDashboard />} />
           <Route path="/requests" element={<RequestManagement />} />
+          <Route path="/transactions" element={<TransactionManagement />} />
           <Route path="/inventory" element={<InventoryManagement />} />
           <Route path="/users" element={<UserManagement />} />
           <Route path="/carousel" element={<CarouselConfig />} />
