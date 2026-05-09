@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { supabase } from '../../supabase';
 import { handleFirestoreError, OperationType } from '../../utils/firestoreErrorHandler';
-import { addStock } from '../../services/stockSync';
+import { apiRequest } from '../../services/api';
 import { Clock, CheckCircle, XCircle, Package } from 'lucide-react';
 
 interface RequestRecord {
@@ -15,9 +14,9 @@ interface RequestRecord {
 }
 
 const STATUS_CONFIG = {
-  pending:  { label: 'Pending',  icon: <Clock size={14} />,        cls: 'bg-yellow-100 text-yellow-700 border-yellow-400' },
-  approved: { label: 'Approved', icon: <CheckCircle size={14} />,  cls: 'bg-green-100 text-green-700 border-green-400' },
-  rejected: { label: 'Rejected', icon: <XCircle size={14} />,      cls: 'bg-red-100 text-red-600 border-red-400' },
+  pending:  { label: 'Pending',  icon: <Clock size={14} />,       cls: 'bg-yellow-100 text-yellow-700 border-yellow-400' },
+  approved: { label: 'Approved', icon: <CheckCircle size={14} />, cls: 'bg-green-100 text-green-700 border-green-400' },
+  rejected: { label: 'Rejected', icon: <XCircle size={14} />,     cls: 'bg-red-100 text-red-600 border-red-400' },
 };
 
 export const RequestManagement = () => {
@@ -27,52 +26,28 @@ export const RequestManagement = () => {
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
 
   const load = async () => {
-    const { data, error } = await supabase
-      .from('requests')
-      .select('*')
-      .order('created_at', { ascending: false });
-    if (error) {
+    try {
+      setRequests(await apiRequest<RequestRecord[]>('/api/requests'));
+    } catch (error) {
       handleFirestoreError(error, OperationType.LIST, 'requests');
-    } else {
-      setRequests(data ?? []);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
     load();
-
-    const channel = supabase
-      .channel('request-management')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, (payload) => {
-        if (payload.eventType === 'DELETE') {
-          setRequests(prev => prev.filter(r => r.id !== payload.old.id));
-        } else {
-          const rec = payload.new as RequestRecord;
-          setRequests(prev => {
-            const idx = prev.findIndex(r => r.id === rec.id);
-            if (idx === -1) return [rec, ...prev];
-            const copy = [...prev];
-            copy[idx] = rec;
-            return copy;
-          });
-        }
-      })
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
   }, []);
 
   const handleApprove = async (req: RequestRecord) => {
     if (processing) return;
     setProcessing(req.id);
     try {
-      await addStock(req.items.map(i => ({ inventoryId: i.inventoryId, quantity: i.quantity })));
-      const { error } = await supabase.from('requests').update({ status: 'approved' }).eq('id', req.id);
-      if (error) throw error;
+      const updated = await apiRequest<RequestRecord>(`/api/requests/${req.id}/approve`, { method: 'POST' });
+      setRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
     } catch (e) {
       handleFirestoreError(e, OperationType.UPDATE, `requests/${req.id}`);
-      alert('Failed to approve request');
+      alert(e instanceof Error ? e.message : 'Failed to approve request');
     } finally {
       setProcessing(null);
     }
@@ -83,8 +58,8 @@ export const RequestManagement = () => {
     if (!window.confirm('Reject this request?')) return;
     setProcessing(req.id);
     try {
-      const { error } = await supabase.from('requests').update({ status: 'rejected' }).eq('id', req.id);
-      if (error) throw error;
+      const updated = await apiRequest<RequestRecord>(`/api/requests/${req.id}/reject`, { method: 'POST' });
+      setRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
     } catch (e) {
       handleFirestoreError(e, OperationType.UPDATE, `requests/${req.id}`);
       alert('Failed to reject request');
@@ -104,7 +79,7 @@ export const RequestManagement = () => {
         <div>
           <h2 className="text-3xl font-black uppercase text-[#003B73]">Request Management</h2>
           <p className="font-mono text-sm text-gray-600 mt-1">
-            Kurir restock requests — approve to update inventory stock.
+            Kurir restock requests - approve to transfer central stock to courier stock.
           </p>
         </div>
         {pendingCount > 0 && (
@@ -127,7 +102,7 @@ export const RequestManagement = () => {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="bg-white border-[4px] border-black p-12 text-center shadow-[8px_8px_0px_#FDC500]">
+        <div className="bg-white border-[4px] border-black p-8 sm:p-12 text-center shadow-[8px_8px_0px_#FDC500]">
           <Package className="mx-auto mb-4 text-gray-400" size={48} />
           <h3 className="font-black text-xl text-[#003B73]">No Requests</h3>
           <p className="font-mono text-sm text-gray-500 mt-1">No {filter !== 'all' ? filter : ''} requests found.</p>
@@ -140,8 +115,8 @@ export const RequestManagement = () => {
             return (
               <div key={req.id} className="bg-white border-[4px] border-black p-4 shadow-[6px_6px_0px_#003B73]">
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 mb-4">
-                  <div>
-                    <p className="font-black text-lg text-[#003B73]">{req.kurir_name}</p>
+                  <div className="min-w-0">
+                    <p className="font-black text-lg text-[#003B73] break-words">{req.kurir_name}</p>
                     <p className="font-mono text-[10px] text-gray-400">
                       {new Date(req.created_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       {' · '}ID: {req.id.slice(0, 8)}
@@ -157,28 +132,28 @@ export const RequestManagement = () => {
                     Requested Items
                   </div>
                   {(req.items ?? []).map((item, i) => (
-                    <div key={i} className="flex justify-between px-3 py-2 font-mono text-sm border-b border-dashed border-gray-100 last:border-b-0">
-                      <span>{item.name}</span>
-                      <span className="font-bold">×{item.quantity}</span>
+                    <div key={i} className="flex justify-between gap-3 px-3 py-2 font-mono text-sm border-b border-dashed border-gray-100 last:border-b-0">
+                      <span className="break-words">{item.name}</span>
+                      <span className="font-bold shrink-0">x{item.quantity}</span>
                     </div>
                   ))}
                 </div>
 
                 {req.note && (
-                  <p className="font-mono text-xs text-gray-500 italic mb-4 border-t border-gray-100 pt-2">
+                  <p className="font-mono text-xs text-gray-500 italic mb-4 border-t border-gray-100 pt-2 break-words">
                     Note: {req.note}
                   </p>
                 )}
 
                 {req.status === 'pending' && (
-                  <div className="flex gap-3">
+                  <div className="flex flex-col sm:flex-row gap-3">
                     <button
                       onClick={() => handleApprove(req)}
                       disabled={isProcessing}
                       className="flex-1 flex items-center justify-center gap-2 py-3 border-[3px] border-black bg-green-500 text-white font-bold uppercase hover:bg-green-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <CheckCircle size={18} />
-                      {isProcessing ? 'Processing...' : 'Approve & Restock'}
+                      {isProcessing ? 'Processing...' : 'Approve Transfer'}
                     </button>
                     <button
                       onClick={() => handleReject(req)}

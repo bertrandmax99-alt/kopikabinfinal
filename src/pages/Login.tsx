@@ -1,13 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useSignIn } from '@clerk/clerk-react';
+import { authClient } from '../lib/auth-client';
 import { useAuth } from '../context/AuthContext';
 import { KopiKabinLogo } from '../components/KopiKabinLogo';
 import { Loader2 } from 'lucide-react';
 
 export const Login = ({ type }: { type: 'admin' | 'kurir' }) => {
   const { user, userData, loading, signOut } = useAuth();
-  const { signIn, isLoaded, setActive } = useSignIn();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -32,20 +31,17 @@ export const Login = ({ type }: { type: 'admin' | 'kurir' }) => {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isLoaded) return;
     setIsLoggingIn(true);
     setError('');
 
     try {
-      const result = await signIn.create({ identifier: email, password });
-      if (result.status === 'complete') {
-        await setActive({ session: result.createdSessionId });
-        // AuthContext picks up the Clerk session → fetches profile → useEffect above handles redirect
-      } else {
-        throw new Error('Sign-in incomplete. Try again.');
+      const result = await authClient.signIn.email({ email, password, callbackURL: '/' });
+      if (result.error) {
+        throw new Error(result.error.message ?? 'Failed to login');
       }
+      // AuthContext picks up the session → fetches profile → useEffect above handles redirect
     } catch (err: any) {
-      const msg = err?.errors?.[0]?.longMessage ?? err?.message ?? 'Failed to login';
+      const msg = err?.message ?? 'Failed to login';
       setError(msg);
       setIsLoggingIn(false);
     }
@@ -59,9 +55,13 @@ export const Login = ({ type }: { type: 'admin' | 'kurir' }) => {
     );
   }
 
+  const shadowClass = type === 'admin'
+    ? 'shadow-[8px_8px_0px_#FDC500] sm:shadow-[12px_12px_0px_#FDC500]'
+    : 'shadow-[8px_8px_0px_#003B73] sm:shadow-[12px_12px_0px_#003B73]';
+
   return (
     <div className={`min-h-screen ${type === 'admin' ? 'bg-[#003B73]' : 'bg-[#FDC500]'} flex flex-col items-center justify-center p-4`}>
-      <div className={`w-full max-w-sm sm:max-w-md bg-white border-[4px] sm:border-[6px] border-black p-6 sm:p-8 text-black shadow-[8px_8px_0px_${type === 'admin' ? '#FDC500' : '#003B73'}] sm:shadow-[12px_12px_0px_${type === 'admin' ? '#FDC500' : '#003B73'}] relative transform hover:-translate-y-1 transition-transform mt-8`}>
+      <div className={`w-full max-w-sm sm:max-w-md bg-white border-[4px] sm:border-[6px] border-black p-6 sm:p-8 text-black ${shadowClass} relative transform hover:-translate-y-1 transition-transform mt-8`}>
         <div className={`absolute -top-10 sm:-top-12 left-1/2 -ml-12 sm:-left-4 sm:ml-0 w-20 h-20 sm:w-24 sm:h-24 ${type === 'admin' ? 'bg-[#FDC500]' : 'bg-white'} border-[4px] border-black rounded-full flex items-center justify-center`}>
           <KopiKabinLogo className={`w-10 h-10 sm:w-12 sm:h-12 ${type === 'kurir' ? 'text-[#003B73]' : ''}`} />
         </div>

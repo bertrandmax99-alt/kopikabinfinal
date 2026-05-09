@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMenu, DEFAULT_MENU } from '../../context/MenuContext';
-import { supabase } from '../../supabase';
+import { apiRequest } from '../../services/api';
 import { Package, Plus, Database, Trash2 } from 'lucide-react';
 
 export const InventoryManagement = () => {
@@ -20,7 +20,9 @@ export const InventoryManagement = () => {
       const priceValue = parseInt(newItem.price, 10);
       const stockValue = parseInt(newItem.stockLevel, 10);
       const minStockValue = parseInt(newItem.minStockLevel, 10);
-      const { error } = await supabase.from('inventory').insert({
+      await apiRequest('/api/inventory', {
+        method: 'POST',
+        body: JSON.stringify({
         name: newItem.name,
         price: isNaN(priceValue) ? 0 : priceValue,
         cat: newItem.cat,
@@ -28,8 +30,8 @@ export const InventoryManagement = () => {
         desc: newItem.desc,
         stock_level: isNaN(stockValue) ? 0 : stockValue,
         min_stock_level: isNaN(minStockValue) ? 10 : minStockValue,
+        }),
       });
-      if (error) throw error;
       setIsAdding(false);
       setNewItem({ id: '', name: '', price: '', cat: 'BEVERAGE', power: '50%', desc: '', stockLevel: '0', minStockLevel: '10' });
     } catch (err: any) {
@@ -39,15 +41,20 @@ export const InventoryManagement = () => {
 
   const handleDeleteItem = async (id: string, name: string) => {
     if (!window.confirm(`Delete "${name}" from inventory?`)) return;
-    const { error } = await supabase.from('inventory').delete().eq('id', id);
-    if (error) alert('Failed to delete item');
+    try {
+      await apiRequest(`/api/inventory/${id}`, { method: 'DELETE' });
+    } catch {
+      alert('Failed to delete item');
+    }
   };
 
   const handleSeed = async () => {
     setIsSeeding(true);
     try {
-      const { error } = await supabase.from('inventory').insert(
-        DEFAULT_MENU.map(item => ({
+      await Promise.all(DEFAULT_MENU.map(item =>
+        apiRequest('/api/inventory', {
+          method: 'POST',
+          body: JSON.stringify({
           name: item.name,
           price: parseInt(item.price),
           cat: item.cat,
@@ -55,9 +62,9 @@ export const InventoryManagement = () => {
           desc: item.desc,
           stock_level: 100,
           min_stock_level: 20,
-        }))
-      );
-      if (error) throw error;
+          }),
+        })
+      ));
     } catch (error: any) {
       alert("Failed to seed items: " + error?.message);
     } finally {
@@ -78,7 +85,7 @@ export const InventoryManagement = () => {
          </div>
          <button
            onClick={() => setIsAdding(!isAdding)}
-           className="bg-[#FDC500] text-[#003B73] px-6 py-3 font-bold uppercase tracking-wide border-[3px] border-black hover:bg-black hover:text-[#FDC500] transition-colors flex items-center gap-2 shadow-[4px_4px_0px_#003B73]"
+           className="w-full sm:w-auto justify-center bg-[#FDC500] text-[#003B73] px-6 py-3 font-bold uppercase tracking-wide border-[3px] border-black hover:bg-black hover:text-[#FDC500] transition-colors flex items-center gap-2 shadow-[4px_4px_0px_#003B73]"
          >
            <Plus size={20} /> Add New Item
          </button>
@@ -127,8 +134,8 @@ export const InventoryManagement = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
          {menuItems.map(item => (
             <div key={item.id} className="bg-white border-[4px] border-black p-4 flex flex-col hover:-translate-y-1 transition-transform shadow-[6px_6px_0px_#003B73]">
-               <div className="flex justify-between items-start mb-2">
-                 <h4 className="font-black text-xl leading-tight text-[#003B73]">{item.name}</h4>
+               <div className="flex justify-between items-start gap-2 mb-2">
+                 <h4 className="font-black text-xl leading-tight text-[#003B73] break-words min-w-0">{item.name}</h4>
                  <div className="flex items-center gap-2">
                    <span className="font-mono text-[10px] font-bold bg-[#FDC500] px-2 py-1 border-[2px] border-black">ID_{item.id.slice(0, 6)}</span>
                    <button

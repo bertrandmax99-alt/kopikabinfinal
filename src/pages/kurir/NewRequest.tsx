@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
+import { apiRequest } from '../../services/api';
 import { handleFirestoreError, OperationType } from '../../utils/firestoreErrorHandler';
 import { Plus, Minus, Send, Package, AlertCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -19,7 +20,7 @@ interface RequestItem {
 }
 
 export const NewRequest = () => {
-  const { user, userData } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,19 +62,16 @@ export const NewRequest = () => {
     if (!user || requestedItems.length === 0) return;
     setIsSubmitting(true);
     setError('');
-    const { error: err } = await supabase.from('requests').insert({
-      kurir_id: user.id,
-      kurir_name: userData?.name || user.email || 'Unknown',
-      items: requestedItems,
-      status: 'pending',
-      note: note.trim(),
-    });
-    if (err) {
+    try {
+      await apiRequest('/api/requests', {
+        method: 'POST',
+        body: JSON.stringify({ items: requestedItems, note: note.trim() }),
+      });
+      navigate('/kurir/history');
+    } catch (err) {
       setError('Failed to submit request. Please try again.');
       setIsSubmitting(false);
       handleFirestoreError(err, OperationType.CREATE, 'requests');
-    } else {
-      navigate('/kurir/history');
     }
   };
 
@@ -105,18 +103,18 @@ export const NewRequest = () => {
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="bg-white border-[4px] border-black shadow-[4px_4px_0px_#FDC500] overflow-hidden">
             {inventory.map((item, index) => (
-              <div key={item.id} className={`p-4 flex items-center justify-between ${index !== inventory.length - 1 ? 'border-b-[2px] border-gray-200' : ''}`}>
-                <div>
+              <div key={item.id} className={`p-4 flex items-center justify-between gap-3 ${index !== inventory.length - 1 ? 'border-b-[2px] border-gray-200' : ''}`}>
+                <div className="min-w-0">
                   <h4 className="font-bold text-[#003B73]">{item.name}</h4>
                   <p className="font-mono text-[10px] text-gray-500">Central Stock: {item.stock_level}</p>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                   <button
                     type="button"
                     onClick={() => handleUpdateQuantity(item, -1)}
                     disabled={getQuantity(item.id) === 0}
-                    className="w-8 h-8 flex items-center justify-center border-[2px] border-black bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-200 transition-colors"
+                    className="w-10 h-10 flex items-center justify-center border-[2px] border-black bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-200 transition-colors"
                   >
                     <Minus size={16} />
                   </button>
@@ -126,7 +124,7 @@ export const NewRequest = () => {
                   <button
                     type="button"
                     onClick={() => handleUpdateQuantity(item, 1)}
-                    className="w-8 h-8 flex items-center justify-center border-[2px] border-black bg-[#FDC500] hover:bg-[#e5b200] transition-colors"
+                    className="w-10 h-10 flex items-center justify-center border-[2px] border-black bg-[#FDC500] hover:bg-[#e5b200] transition-colors"
                   >
                     <Plus size={16} />
                   </button>

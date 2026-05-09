@@ -1,11 +1,11 @@
 -- ============================================================
--- KopiKabin Schema — run this in Supabase SQL Editor
+-- KopiKabin Schema - run this in Supabase SQL Editor
+-- Clerk is the auth provider. Protected writes go through server.ts.
 -- ============================================================
 
--- 1. PROFILES (linked to auth.users)
 create table if not exists profiles (
-  id         uuid primary key references auth.users on delete cascade,
-  email      text not null,
+  id         text primary key,
+  email      text not null unique,
   name       text not null,
   role       text not null default 'kurir' check (role in ('admin', 'kurir')),
   status     text not null default 'active' check (status in ('active', 'inactive')),
@@ -14,22 +14,10 @@ create table if not exists profiles (
 
 alter table profiles enable row level security;
 
-create policy "Authenticated users can read profiles"
-  on profiles for select to authenticated using (true);
+drop policy if exists "Public can read limited profiles" on profiles;
+create policy "Public can read limited profiles"
+  on profiles for select using (true);
 
-create policy "Users can insert own profile"
-  on profiles for insert with check (auth.uid() = id);
-
-create policy "Admins can update profiles"
-  on profiles for update to authenticated
-  using (exists (select 1 from profiles where id = auth.uid() and role = 'admin'));
-
-create policy "Admins can delete profiles"
-  on profiles for delete to authenticated
-  using (exists (select 1 from profiles where id = auth.uid() and role = 'admin'));
-
-
--- 2. INVENTORY
 create table if not exists inventory (
   id              uuid primary key default gen_random_uuid(),
   name            text not null,
@@ -46,35 +34,45 @@ create table if not exists inventory (
 
 alter table inventory enable row level security;
 
-create policy "Authenticated users can read inventory"
-  on inventory for select to authenticated using (true);
+drop policy if exists "Public can read inventory" on inventory;
+create policy "Public can read inventory"
+  on inventory for select using (true);
 
-create policy "Admins can insert inventory"
-  on inventory for insert to authenticated
-  with check (exists (select 1 from profiles where id = auth.uid() and role = 'admin'));
-
-create policy "Admins can update inventory"
-  on inventory for update to authenticated
-  using (exists (select 1 from profiles where id = auth.uid() and role = 'admin'));
-
-create policy "Admins can delete inventory"
-  on inventory for delete to authenticated
-  using (exists (select 1 from profiles where id = auth.uid() and role = 'admin'));
-
--- Auto-update updated_at
 create or replace function update_updated_at()
 returns trigger language plpgsql as $$
-begin new.updated_at = now(); return new; end; $$;
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
 
+drop trigger if exists inventory_updated_at on inventory;
 create trigger inventory_updated_at
   before update on inventory
   for each row execute function update_updated_at();
 
+create table if not exists courier_stock (
+  kurir_id     text not null references profiles(id) on delete cascade,
+  inventory_id uuid not null references inventory(id) on delete cascade,
+  quantity     integer not null default 0 check (quantity >= 0),
+  updated_at   timestamptz default now(),
+  primary key (kurir_id, inventory_id)
+);
 
--- 3. REQUESTS
+alter table courier_stock enable row level security;
+
+drop policy if exists "Public cannot read courier stock directly" on courier_stock;
+create policy "Public cannot read courier stock directly"
+  on courier_stock for select using (false);
+
+drop trigger if exists courier_stock_updated_at on courier_stock;
+create trigger courier_stock_updated_at
+  before update on courier_stock
+  for each row execute function update_updated_at();
+
 create table if not exists requests (
   id          uuid primary key default gen_random_uuid(),
-  kurir_id    uuid not null references auth.users on delete cascade,
+  kurir_id    text not null references profiles(id) on delete cascade,
   kurir_name  text not null,
   items       jsonb not null default '[]',
   status      text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
@@ -84,26 +82,13 @@ create table if not exists requests (
 
 alter table requests enable row level security;
 
-create policy "Kurirs can read own requests"
-  on requests for select to authenticated
-  using (
-    kurir_id = auth.uid()
-    or exists (select 1 from profiles where id = auth.uid() and role = 'admin')
-  );
+drop policy if exists "Public cannot read requests directly" on requests;
+create policy "Public cannot read requests directly"
+  on requests for select using (false);
 
-create policy "Kurirs can create requests"
-  on requests for insert to authenticated
-  with check (kurir_id = auth.uid());
-
-create policy "Admins can update requests"
-  on requests for update to authenticated
-  using (exists (select 1 from profiles where id = auth.uid() and role = 'admin'));
-
-
--- 4. TRANSACTIONS
 create table if not exists transactions (
   id           uuid primary key default gen_random_uuid(),
-  kurir_id     uuid not null references auth.users on delete cascade,
+  kurir_id     text not null references profiles(id) on delete cascade,
   kurir_name   text not null,
   items        jsonb not null default '[]',
   total_amount integer not null default 0,
@@ -113,39 +98,14 @@ create table if not exists transactions (
 
 alter table transactions enable row level security;
 
-create policy "Kurirs can read own transactions"
-  on transactions for select to authenticated
-  using (
-    kurir_id = auth.uid()
-    or exists (select 1 from profiles where id = auth.uid() and role = 'admin')
-  );
+drop policy if exists "Public cannot read transactions directly" on transactions;
+create policy "Public cannot read transactions directly"
+  on transactions for select using (false);
 
-create policy "Kurirs can create transactions"
-  on transactions for insert to authenticated
-  with check (kurir_id = auth.uid());
-
-
--- 5. STOCK RPC FUNCTIONS (atomic — used by stockSync.ts)
-create or replace function deduct_stock(p_inventory_id uuid, p_quantity int)
-returns void language sql security definer as $$
-  update inventory
-  set stock_level = greatest(0, stock_level - p_quantity)
-  where id = p_inventory_id;
-$$;
-
-create or replace function add_stock(p_inventory_id uuid, p_quantity int)
-returns void language sql security definer as $$
-  update inventory
-  set stock_level = stock_level + p_quantity
-  where id = p_inventory_id;
-$$;
-
-
--- 6. ENABLE REALTIME
--- Run in Supabase Dashboard: Database > Replication > enable for these tables:
--- inventory, requests, transactions, profiles
--- Or via SQL:
+-- Realtime is useful for future live refreshes. Enable these in Dashboard
+-- or run the statements below once; ignore duplicate-publication errors.
 alter publication supabase_realtime add table inventory;
+alter publication supabase_realtime add table courier_stock;
 alter publication supabase_realtime add table requests;
 alter publication supabase_realtime add table transactions;
 alter publication supabase_realtime add table profiles;

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { supabase } from '../../supabase';
 import { handleFirestoreError, OperationType } from '../../utils/firestoreErrorHandler';
+import { apiRequest } from '../../services/api';
 import { ShoppingCart, TrendingUp, RefreshCw } from 'lucide-react';
 
 interface SaleItem {
@@ -33,40 +33,17 @@ export const TransactionManagement = () => {
   const [kurirFilter, setKurirFilter] = useState<string>('all');
 
   const load = async () => {
-    const { data, error } = await supabase
-      .from('transactions')
-      .select('*')
-      .order('created_at', { ascending: false });
-    if (error) {
+    try {
+      setTransactions(await apiRequest<TransactionRecord[]>('/api/transactions'));
+    } catch (error) {
       handleFirestoreError(error, OperationType.LIST, 'transactions');
-    } else {
-      setTransactions(data ?? []);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
     load();
-
-    const channel = supabase
-      .channel('transaction-management')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, (payload) => {
-        if (payload.eventType === 'DELETE') {
-          setTransactions(prev => prev.filter(t => t.id !== payload.old.id));
-        } else {
-          const rec = payload.new as TransactionRecord;
-          setTransactions(prev => {
-            const idx = prev.findIndex(t => t.id === rec.id);
-            if (idx === -1) return [rec, ...prev];
-            const copy = [...prev];
-            copy[idx] = rec;
-            return copy;
-          });
-        }
-      })
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
   }, []);
 
   const allKurirs = Array.from(new Set(transactions.map(t => t.kurir_name))).sort();
@@ -94,26 +71,26 @@ export const TransactionManagement = () => {
       <div>
         <h2 className="text-3xl font-black uppercase text-[#003B73]">Transaction Management</h2>
         <p className="font-mono text-sm text-gray-600 mt-1">
-          All kurir sales and stock movements — live sync.
+          All kurir sales and stock movements.
         </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border-[4px] border-black p-4 shadow-[6px_6px_0px_#FDC500] flex items-center gap-3">
+        <div className="bg-white border-[4px] border-black p-4 shadow-[6px_6px_0px_#FDC500] flex items-center gap-3 min-w-0">
           <ShoppingCart size={28} className="text-[#003B73] shrink-0" />
-          <div>
+          <div className="min-w-0">
             <p className="font-mono text-[10px] text-gray-500 uppercase">Total Transactions</p>
             <p className="font-black text-2xl text-[#003B73]">{filtered.length}</p>
           </div>
         </div>
-        <div className="bg-white border-[4px] border-black p-4 shadow-[6px_6px_0px_#FDC500] flex items-center gap-3">
+        <div className="bg-white border-[4px] border-black p-4 shadow-[6px_6px_0px_#FDC500] flex items-center gap-3 min-w-0">
           <TrendingUp size={28} className="text-green-600 shrink-0" />
-          <div>
+          <div className="min-w-0">
             <p className="font-mono text-[10px] text-gray-500 uppercase">Sales Revenue</p>
-            <p className="font-black text-2xl text-[#003B73]">Rp {totalRevenue.toLocaleString('id-ID')}</p>
+            <p className="font-black text-xl lg:text-2xl text-[#003B73] break-words">Rp {totalRevenue.toLocaleString('id-ID')}</p>
           </div>
         </div>
-        <div className="bg-white border-[4px] border-black p-4 shadow-[6px_6px_0px_#FDC500] flex items-center gap-3">
+        <div className="bg-white border-[4px] border-black p-4 shadow-[6px_6px_0px_#FDC500] flex items-center gap-3 min-w-0">
           <RefreshCw size={28} className="text-[#003B73] shrink-0" />
           <div>
             <p className="font-mono text-[10px] text-gray-500 uppercase">Today's Activity</p>
@@ -138,7 +115,7 @@ export const TransactionManagement = () => {
           <select
             value={kurirFilter}
             onChange={e => setKurirFilter(e.target.value)}
-            className="border-[2px] border-black px-3 py-2 font-mono text-sm font-bold bg-white outline-none focus:border-[#003B73]"
+            className="border-[2px] border-black px-3 py-2 font-mono text-sm font-bold bg-white outline-none focus:border-[#003B73] max-w-full"
           >
             <option value="all">All Kurirs</option>
             {allKurirs.map(k => (
@@ -149,7 +126,7 @@ export const TransactionManagement = () => {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="bg-white border-[4px] border-black p-12 text-center shadow-[8px_8px_0px_#FDC500]">
+        <div className="bg-white border-[4px] border-black p-8 sm:p-12 text-center shadow-[8px_8px_0px_#FDC500]">
           <ShoppingCart className="mx-auto mb-4 text-gray-400" size={48} />
           <h3 className="font-black text-xl text-[#003B73]">No Transactions</h3>
           <p className="font-mono text-sm text-gray-500 mt-1">
@@ -163,8 +140,8 @@ export const TransactionManagement = () => {
             return (
               <div key={tx.id} className="bg-white border-[4px] border-black p-4 shadow-[6px_6px_0px_#003B73]">
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 mb-4">
-                  <div>
-                    <p className="font-black text-lg text-[#003B73]">{tx.kurir_name}</p>
+                  <div className="min-w-0">
+                    <p className="font-black text-lg text-[#003B73] break-words">{tx.kurir_name}</p>
                     <p className="font-mono text-[10px] text-gray-400">
                       {new Date(tx.created_at).toLocaleDateString('id-ID', {
                         day: '2-digit', month: 'short', year: 'numeric',
@@ -173,7 +150,7 @@ export const TransactionManagement = () => {
                       {' · '}ID: {tx.id.slice(0, 8)}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 self-start">
+                  <div className="flex items-center gap-2 self-start flex-wrap">
                     <span className={`px-2 py-1 border-[2px] font-mono text-xs font-bold uppercase ${cfg.cls}`}>
                       {cfg.label}
                     </span>
@@ -188,9 +165,9 @@ export const TransactionManagement = () => {
                     Items
                   </div>
                   {(tx.items ?? []).map((item, i) => (
-                    <div key={i} className="flex justify-between px-3 py-2 font-mono text-sm border-b border-dashed border-gray-100 last:border-b-0">
-                      <span>{item.name}</span>
-                      <span className="text-gray-500">×{item.quantity}</span>
+                    <div key={i} className="grid grid-cols-[1fr_auto_auto] gap-3 px-3 py-2 font-mono text-sm border-b border-dashed border-gray-100 last:border-b-0">
+                      <span className="break-words">{item.name}</span>
+                      <span className="text-gray-500">x{item.quantity}</span>
                       <span className="font-bold">
                         Rp {((item.price || 0) * item.quantity).toLocaleString('id-ID')}
                       </span>

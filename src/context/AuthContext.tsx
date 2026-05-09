@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
-import { useUser, useClerk } from '@clerk/clerk-react';
-import { supabase, AuthRecord } from '../supabase';
+import { authClient } from '../lib/auth-client';
+import { AuthRecord } from '../supabase';
+import { apiRequest } from '../services/api';
 
 export interface UserRole {
   role: 'admin' | 'kurir' | null;
@@ -24,53 +25,35 @@ const AuthContext = createContext<AuthContextType>({
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user: clerkUser, isLoaded } = useUser();
-  const { signOut: clerkSignOut } = useClerk();
+  const { data: session, isPending } = authClient.useSession();
   const [profile, setProfile] = useState<AuthRecord | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
 
   useEffect(() => {
-    if (!isLoaded) return;
+    if (isPending) return;
 
-    if (!clerkUser) {
+    if (!session?.user) {
       setProfile(null);
       setProfileLoading(false);
       return;
     }
 
-    const email = clerkUser.primaryEmailAddress?.emailAddress ?? '';
-
     const fetchProfile = async () => {
       setProfileLoading(true);
-
-      // Try by Clerk user ID first (new users), then fall back to email (migrated users)
-      let { data } = await supabase
-        .from('profiles')
-        .select('name, role, status')
-        .eq('id', clerkUser.id)
-        .maybeSingle();
-
-      if (!data) {
-        const { data: byEmail } = await supabase
-          .from('profiles')
-          .select('name, role, status')
-          .eq('email', email)
-          .maybeSingle();
-        data = byEmail;
+      try {
+        const data = await apiRequest<AuthRecord>('/api/me');
+        setProfile(data);
+      } catch {
+        setProfile(null);
+      } finally {
+        setProfileLoading(false);
       }
-
-      setProfile(
-        data
-          ? { id: clerkUser.id, email, name: data.name, role: data.role, status: data.status }
-          : null,
-      );
-      setProfileLoading(false);
     };
 
     fetchProfile();
-  }, [clerkUser, isLoaded]);
+  }, [session?.user?.id, isPending]);
 
-  const loading = !isLoaded || profileLoading;
+  const loading = isPending || profileLoading;
 
   const userData: UserRole | null = useMemo(
     () =>
@@ -80,7 +63,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [profile],
   );
 
-  const signOut = useCallback(() => { clerkSignOut(); }, [clerkSignOut]);
+  const signOut = useCallback(async () => {
+    await authClient.signOut();
+  }, []);
 
   return (
     <AuthContext.Provider value={{ user: profile, userData, loading, signOut }}>

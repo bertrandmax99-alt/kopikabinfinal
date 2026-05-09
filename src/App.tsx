@@ -294,7 +294,7 @@ export default function App() {
                <div className="absolute top-0 left-0 w-full h-[6px] bg-brand-navy"></div>
                <div className="flex items-center justify-between mb-6 border-b-[2px] border-gray-200 pb-4">
                  <div className="font-bold text-xl flex items-center gap-2">
-                   kopikabin <span className="bg-brand-blue text-white text-xs px-2 py-0.5 rounded-full">✓</span>
+                   kopikabin <span className="bg-brand-blue text-white text-xs px-2 py-0.5 rounded-full">OK</span>
                  </div>
                  <div className="flex gap-1.5">
                    <div className="w-2 h-2 bg-brand-navy"></div>
@@ -398,7 +398,7 @@ export default function App() {
         </div>
 
         <div className="mt-16 pt-8 border-t-[4px] border-brand-blue/30 w-full max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center text-xs font-mono uppercase tracking-widest opacity-60">
-          <div>© 2025 KOPI KABIN_ INC. ALL PROTOCOLS SECURED.</div>
+          <div>(C) 2025 KOPI KABIN_ INC. ALL PROTOCOLS SECURED.</div>
           <div className="flex gap-6 mt-4 md:mt-0">
             <span>REGION: INDONESIA</span>
             <span>SYSTEM_EST: 2025</span>
